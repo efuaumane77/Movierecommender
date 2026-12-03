@@ -424,7 +424,6 @@ export async function getRecommendedPeople(params: {
 
     const tasks: Promise<void>[] = []
 
-    // 1. Collaborators & co-stars from actors/directors you follow
     for (const followed of followedList.slice(0, 3)) {
         tasks.push(
             tmdbFetchJson<{
@@ -491,7 +490,6 @@ export async function getRecommendedPeople(params: {
         )
     }
 
-    // 2. Directors & lead cast from your logged / high-rated movies & shows
     const topLogged = [...myLogs]
         .sort((a, b) => (b.rating ?? 3) - (a.rating ?? 3))
         .slice(0, 3)
@@ -539,7 +537,6 @@ export async function getRecommendedPeople(params: {
         )
     }
 
-    // 3. Mainstream cast & directors from your favorite genres (e.g., Superheroes, Sci-Fi, Thrillers)
     const genreIds = (profile?.interests ?? [])
         .flatMap((interest) => INTEREST_TO_GENRE_IDS[interest] ?? [])
         .slice(0, 3)
@@ -608,4 +605,165 @@ export async function getRecommendedPeople(params: {
             return b.score - a.score
         })
         .slice(0, 8)
+}
+
+export async function getDiscoveryReelsFeed(params: {
+    userId?: string
+    profile: Profile | null
+    myLogs: MediaLog[]
+    mode: 'for-you' | 'trending'
+    excludeKeys?: Set<string>
+}): Promise<RecommendedItem[]> {
+    const { userId, profile, myLogs, mode, excludeKeys: externalExcludes } = params
+
+    const viewedKeys = new Set<string>(externalExcludes ?? [])
+    for (const l of myLogs) {
+        viewedKeys.add(`${l.media_type}-${l.tmdb_id}`)
+    }
+
+    if (userId) {
+        const { data: viewedRows } = await supabase
+            .from('trailer_views')
+            .select('tmdb_id, media_type')
+            .eq('user_id', userId)
+            .order('updated_at', { ascending: false })
+            .limit(200)
+
+        for (const row of viewedRows ?? []) {
+            viewedKeys.add(`${row.media_type}-${row.tmdb_id}`)
+        }
+    }
+
+    const randPage = (max = 5) => Math.floor(Math.random() * max) + 1
+    const p1 = randPage(5)
+    const p2 = ((p1 + 1) % 5) + 1
+
+    const genreIds = (profile?.interests ?? [])
+        .flatMap((interest) => INTEREST_TO_GENRE_IDS[interest] ?? [])
+        .slice(0, 4)
+
+    const endpoints: {
+        url: string
+        mediaType: 'movie' | 'tv' | 'mixed'
+        baseScore: number
+        reason?: string
+    }[] =
+        mode === 'trending'
+            ? [
+                { url: `/trending/all/week?page=${randPage(4)}`, mediaType: 'mixed', baseScore: 4 },
+                {
+                    url: `/movie/upcoming?region=CA&page=${randPage(3)}`,
+                    mediaType: 'movie',
+                    baseScore: 3.8,
+                    reason: 'Coming Soon',
+                },
+                {
+                    url: `/movie/now_playing?region=CA&page=${randPage(3)}`,
+                    mediaType: 'movie',
+                    baseScore: 3.4,
+                    reason: 'In Theatres',
+                },
+                {
+                    url: `/discover/tv?sort_by=popularity.desc&vote_count.gte=100&page=${randPage(4)}`,
+                    mediaType: 'tv',
+                    baseScore: 3.2,
+                    reason: 'Trending Series',
+                },
+            ]
+            : [
+                ...(genreIds.length > 0
+                    ? [
+                        {
+                            url: `/discover/movie?with_genres=${encodeURIComponent(
+                                genreIds.join('|')
+                            )}&sort_by=popularity.desc&vote_count.gte=200&page=${p1}`,
+                            mediaType: 'movie' as const,
+                            baseScore: 5.2,
+                            reason: 'Matches your taste',
+                        },
+                        {
+                            url: `/discover/tv?with_genres=${encodeURIComponent(
+                                genreIds.join('|')
+                            )}&sort_by=popularity.desc&vote_count.gte=120&page=${randPage(4)}`,
+                            mediaType: 'tv' as const,
+                            baseScore: 4.7,
+                            reason: 'Series for you',
+                        },
+                    ]
+                    : []),
+                {
+                    url: `/movie/upcoming?region=CA&page=${randPage(3)}`,
+                    mediaType: 'movie',
+                    baseScore: 4.5,
+                    reason: 'Upcoming Release',
+                },
+                {
+                    url: `/discover/movie?sort_by=vote_average.desc&vote_count.gte=700&page=${p2}`,
+                    mediaType: 'movie',
+                    baseScore: 4.0,
+                    reason: 'Critically Acclaimed',
+                },
+                {
+                    url: `/trending/all/week?page=${randPage(5)}`,
+                    mediaType: 'mixed',
+                    baseScore: 3.2,
+                },
+            ]
+
+    const freshMap = new Map<string, RecommendedItem>()
+    const fallbackMap = new Map<string, RecommendedItem>()
+
+    await Promise.all(
+        endpoints.map(async (ep) => {
+            try {
+                const data = await tmdbFetchJson<{ results?: Array<Record<string, unknown>> }>(ep.url)
+                for (const raw of data.results ?? []) {
+                    const mType =
+                        ep.mediaType === 'mixed'
+                            ? raw.media_type === 'tv'
+                                ? 'tv'
+                                : raw.media_type === 'movie'
+                                    ? 'movie'
+                                    : null
+                            : ep.mediaType
+                    if (!mType) continue
+
+                    const id = Number(raw.id)
+                    if (!id || !raw.poster_path) continue
+                    const key = `${mType}-${id}`
+
+                    const candidate: RecommendedItem = {
+                        id,
+                        media_type: mType,
+                        title: String(raw.title || raw.name || 'Untitled'),
+                        poster_path: (raw.poster_path as string) ?? null,
+                        overview: String(raw.overview || ''),
+                        release_date: String(raw.release_date || raw.first_air_date || ''),
+                        genre_ids: Array.isArray(raw.genre_ids) ? (raw.genre_ids as number[]) : [],
+                        popularity: Number(raw.popularity || 0),
+                        score: ep.baseScore + Math.random() * 2.5,
+                        reason: ep.reason,
+                    }
+
+                    if (!viewedKeys.has(key) && !freshMap.has(key)) {
+                        freshMap.set(key, candidate)
+                    } else if (!fallbackMap.has(key)) {
+                        fallbackMap.set(key, candidate)
+                    }
+                }
+            } catch {
+                // ignore single endpoint failure
+            }
+        })
+    )
+
+    const merged = Array.from(freshMap.values())
+    if (merged.length < 12) {
+        for (const [k, item] of fallbackMap.entries()) {
+            if (!freshMap.has(k)) merged.push(item)
+            if (merged.length >= 20) break
+        }
+    }
+
+    return merged.sort((a, b) => b.score - a.score).slice(0, 24)
 }

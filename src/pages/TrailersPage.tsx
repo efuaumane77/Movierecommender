@@ -20,8 +20,8 @@ import {
     Wand2,
     Flame,
 } from 'lucide-react'
-import { getTrending, getTrailerKey, posterUrl, type TMDBSearchResult } from '../lib/tmdb'
-import { getPersonalizedRecommendations } from '../lib/recommendations'
+import { getTrailerKey, posterUrl, type TMDBSearchResult } from '../lib/tmdb'
+import { getDiscoveryReelsFeed } from '../lib/recommendations'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import type { MediaLog, Profile, TrailerComment } from '../types/database'
@@ -54,15 +54,6 @@ function writeSavedTrailerId(mode: TrailerFeedMode, id: number | null) {
     } catch {
         // ignore storage errors
     }
-}
-
-function shuffleArray<T>(items: T[]): T[] {
-    const copy = [...items]
-    for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1))
-        ;[copy[i], copy[j]] = [copy[j], copy[i]]
-    }
-    return copy
 }
 
 interface YTPlayerInstance {
@@ -110,7 +101,9 @@ function loadYouTubeIframeAPI(): Promise<void> {
     if (ytApiPromise) return ytApiPromise
 
     ytApiPromise = new Promise<void>((resolve) => {
-        const existingScript = document.querySelector('script[src="https://www.youtube.com/iframe_api"]')
+        const existingScript = document.querySelector(
+            'script[src="https://www.youtube.com/iframe_api"]'
+        )
         const prevCallback = window.onYouTubeIframeAPIReady
         window.onYouTubeIframeAPIReady = () => {
             prevCallback?.()
@@ -535,7 +528,7 @@ function ReelCard({
         await supabase.from('messages').insert({
             sender_id: user.id,
             receiver_id: friend.id,
-            content: `Check out the trailer for ${title}!`,
+            content: `__REEL__::Watch this trailer reel: ${title}`,
             attached_tmdb_id: item.id,
             attached_media_type: item.media_type,
             attached_title: title,
@@ -561,7 +554,9 @@ function ReelCard({
     const ratedComments = comments.filter((c) => c.rating !== null)
     const avgStars =
         ratedComments.length > 0
-            ? (ratedComments.reduce((sum, c) => sum + (c.rating ?? 0), 0) / ratedComments.length).toFixed(1)
+            ? (
+                ratedComments.reduce((sum, c) => sum + (c.rating ?? 0), 0) / ratedComments.length
+            ).toFixed(1)
             : null
 
     return (
@@ -580,10 +575,7 @@ function ReelCard({
                             onClick={handleTogglePlay}
                             className="relative w-full h-full bg-black cursor-pointer select-none"
                         >
-                            <div
-                                ref={playerHostRef}
-                                className="w-full h-full pointer-events-none"
-                            />
+                            <div ref={playerHostRef} className="w-full h-full pointer-events-none" />
                         </div>
                     ) : (
                         <div className="relative w-full h-full flex items-center justify-center">
@@ -622,7 +614,11 @@ function ReelCard({
                                 title={isPlaying ? 'Pause' : 'Play'}
                                 className="p-1.5 rounded-lg text-white hover:text-[#FF9F43] transition cursor-pointer shrink-0"
                             >
-                                {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+                                {isPlaying ? (
+                                    <Pause className="w-4 h-4" />
+                                ) : (
+                                    <Play className="w-4 h-4 fill-current" />
+                                )}
                             </button>
 
                             <span className="text-[11px] font-mono text-zinc-300 tabular-nums shrink-0">
@@ -692,7 +688,9 @@ function ReelCard({
 
                             <div className="min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                    <h2 className="text-sm sm:text-base font-bold text-white truncate">{title}</h2>
+                                    <h2 className="text-sm sm:text-base font-bold text-white truncate">
+                                        {title}
+                                    </h2>
                                     <span className="text-[11px] text-zinc-400 shrink-0">
                                         {item.media_type === 'tv' ? 'TV Series' : 'Movie'}
                                         {year ? ` • ${year}` : ''}
@@ -710,7 +708,9 @@ function ReelCard({
                                 </div>
 
                                 {item.overview && (
-                                    <p className="text-xs text-zinc-300 line-clamp-1 mt-1">{item.overview}</p>
+                                    <p className="text-xs text-zinc-300 line-clamp-1 mt-1">
+                                        {item.overview}
+                                    </p>
                                 )}
                             </div>
                         </div>
@@ -748,7 +748,10 @@ function ReelCard({
                             </button>
                         </div>
 
-                        <form onSubmit={handlePostComment} className="py-2.5 border-b border-white/10 space-y-2">
+                        <form
+                            onSubmit={handlePostComment}
+                            className="py-2.5 border-b border-white/10 space-y-2"
+                        >
                             <div className="flex items-center justify-between">
                                 <span className="text-[11px] text-zinc-400">Your rating:</span>
                                 <div className="flex items-center gap-1">
@@ -761,12 +764,16 @@ function ReelCard({
                                         >
                                             <Star
                                                 className={`w-4 h-4 transition ${
-                                                    star <= starRating ? 'text-[#FF9F43] fill-[#FF9F43]' : 'text-zinc-600'
+                                                    star <= starRating
+                                                        ? 'text-[#FF9F43] fill-[#FF9F43]'
+                                                        : 'text-zinc-600'
                                                 }`}
                                             />
                                         </button>
                                     ))}
-                                    <span className="text-[11px] text-zinc-400 ml-1">{starRating}/5</span>
+                                    <span className="text-[11px] text-zinc-400 ml-1">
+                                        {starRating}/5
+                                    </span>
                                 </div>
                             </div>
 
@@ -787,7 +794,9 @@ function ReelCard({
                                 </button>
                             </div>
 
-                            {commentError && <p className="text-[11px] text-red-400">{commentError}</p>}
+                            {commentError && (
+                                <p className="text-[11px] text-red-400">{commentError}</p>
+                            )}
                         </form>
 
                         <div className="flex-1 overflow-y-auto pt-2.5 space-y-2 pr-1">
@@ -803,15 +812,19 @@ function ReelCard({
                                     const isConfirming = confirmDeleteId === c.id
 
                                     return (
-                                        <div key={c.id} className="bg-[#22222C]/80 border border-white/5 rounded-xl p-2.5">
+                                        <div
+                                            key={c.id}
+                                            className="bg-[#22222C]/80 border border-white/5 rounded-xl p-2.5"
+                                        >
                                             <div className="flex items-center justify-between gap-2">
                                                 <div className="flex items-center gap-1.5 min-w-0">
                                                     <span className="text-xs font-semibold text-white truncate">
                                                         @{c.profiles?.username ?? 'user'}
                                                     </span>
 
-                                                    {!isOwnComment && !isFollowing && (
-                                                        isRequested ? (
+                                                    {!isOwnComment &&
+                                                        !isFollowing &&
+                                                        (isRequested ? (
                                                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-zinc-400">
                                                                 Requested
                                                             </span>
@@ -821,37 +834,45 @@ function ReelCard({
                                                                 onClick={() => onFollowUser(c.user_id)}
                                                                 className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FF6B4A]/20 hover:bg-[#FF6B4A] text-[#FF6B4A] hover:text-white flex items-center gap-0.5 transition cursor-pointer"
                                                             >
-                                                                <UserPlus className="w-2.5 h-2.5" /> Follow
+                                                                <UserPlus className="w-2.5 h-2.5" />{' '}
+                                                                Follow
                                                             </button>
-                                                        )
-                                                    )}
+                                                        ))}
                                                 </div>
 
                                                 <div className="flex items-center gap-1.5 shrink-0">
                                                     {c.rating && (
                                                         <div className="flex items-center gap-0.5">
-                                                            {Array.from({ length: c.rating }).map((_, idx) => (
-                                                                <Star
-                                                                    key={idx}
-                                                                    className="w-3 h-3 text-[#FF9F43] fill-[#FF9F43]"
-                                                                />
-                                                            ))}
+                                                            {Array.from({ length: c.rating }).map(
+                                                                (_, idx) => (
+                                                                    <Star
+                                                                        key={idx}
+                                                                        className="w-3 h-3 text-[#FF9F43] fill-[#FF9F43]"
+                                                                    />
+                                                                )
+                                                            )}
                                                         </div>
                                                     )}
 
-                                                    {isOwnComment && (
-                                                        isConfirming ? (
+                                                    {isOwnComment &&
+                                                        (isConfirming ? (
                                                             <div className="flex items-center gap-1">
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => handleConfirmDeleteComment(c.id)}
+                                                                    onClick={() =>
+                                                                        handleConfirmDeleteComment(
+                                                                            c.id
+                                                                        )
+                                                                    }
                                                                     className="px-1.5 py-0.5 rounded bg-red-500 text-white text-[10px] font-bold cursor-pointer"
                                                                 >
                                                                     Confirm
                                                                 </button>
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => setConfirmDeleteId(null)}
+                                                                    onClick={() =>
+                                                                        setConfirmDeleteId(null)
+                                                                    }
                                                                     className="px-1.5 py-0.5 rounded bg-[#18181F] text-zinc-300 text-[10px] cursor-pointer"
                                                                 >
                                                                     Cancel
@@ -866,11 +887,12 @@ function ReelCard({
                                                             >
                                                                 <Trash2 className="w-3.5 h-3.5" />
                                                             </button>
-                                                        )
-                                                    )}
+                                                        ))}
                                                 </div>
                                             </div>
-                                            <p className="text-xs text-zinc-300 mt-1">{c.comment_text}</p>
+                                            <p className="text-xs text-zinc-300 mt-1">
+                                                {c.comment_text}
+                                            </p>
                                         </div>
                                     )
                                 })
@@ -910,7 +932,9 @@ function ReelCard({
                     >
                         <MessageCircle className="w-6 h-6" />
                     </div>
-                    <span className="text-[11px] font-semibold text-zinc-300">{comments.length}</span>
+                    <span className="text-[11px] font-semibold text-zinc-300">
+                        {comments.length}
+                    </span>
                 </button>
 
                 <div className="relative flex flex-col items-center">
@@ -992,7 +1016,9 @@ function ReelCard({
                     <div className="p-2.5 rounded-full bg-[#18181F] border border-white/10 group-hover:bg-[#22222C] transition">
                         <RotateCw
                             className={`w-6 h-6 text-white transition ${
-                                isRefreshing ? 'animate-spin text-[#FF9F43]' : 'group-hover:text-[#FF9F43]'
+                                isRefreshing
+                                    ? 'animate-spin text-[#FF9F43]'
+                                    : 'group-hover:text-[#FF9F43]'
                             }`}
                         />
                     </div>
@@ -1022,39 +1048,28 @@ export function TrailersPage({
     const [loading, setLoading] = useState(true)
     const [loadingMore, setLoadingMore] = useState(false)
     const [isRefreshing, setIsRefreshing] = useState(false)
-    const [page, setPage] = useState(1)
-    const [hasMore, setHasMore] = useState(true)
     const [errorMsg, setErrorMsg] = useState<string | null>(null)
     const scrollRef = useRef<HTMLDivElement | null>(null)
     const restoredForBatchRef = useRef(false)
     const cardEls = useRef<Record<number, HTMLElement>>({})
 
-    const buildInitialFeed = useCallback(
-        async (mode: TrailerFeedMode): Promise<TrailerFeedItem[]> => {
-            if (mode === 'trending' || !user) {
-                const trendingItems = await getTrending(1)
-                return shuffleArray(trendingItems)
-            }
+    const buildDiscoveryFeed = useCallback(
+        async (mode: TrailerFeedMode, extraExcludes?: Set<string>): Promise<TrailerFeedItem[]> => {
+            const recs = await getDiscoveryReelsFeed({
+                userId: user?.id,
+                profile,
+                myLogs,
+                mode,
+                excludeKeys: extraExcludes,
+            })
 
-            const [recs, trendingItems] = await Promise.all([
-                getPersonalizedRecommendations({
-                    userId: user.id,
-                    profile,
-                    myLogs,
-                    feedLogs,
-                    friendIds,
-                }),
-                getTrending(1),
-            ])
-
-            const combined: TrailerFeedItem[] = []
-            const seen = new Set<string>()
-
+            const seen = new Set<string>(extraExcludes ?? [])
+            const result: TrailerFeedItem[] = []
             for (const rec of recs) {
                 const key = `${rec.media_type}-${rec.id}`
                 if (seen.has(key)) continue
                 seen.add(key)
-                combined.push({
+                result.push({
                     id: rec.id,
                     media_type: rec.media_type,
                     title: rec.title,
@@ -1066,17 +1081,9 @@ export function TrailersPage({
                     reason: rec.reason,
                 })
             }
-
-            for (const tr of shuffleArray(trendingItems)) {
-                const key = `${tr.media_type}-${tr.id}`
-                if (seen.has(key)) continue
-                seen.add(key)
-                combined.push(tr)
-            }
-
-            return combined
+            return result
         },
-        [user, profile, myLogs, feedLogs, friendIds]
+        [user?.id, profile, myLogs]
     )
 
     useEffect(() => {
@@ -1085,12 +1092,10 @@ export function TrailersPage({
         setErrorMsg(null)
         restoredForBatchRef.current = false
 
-        buildInitialFeed(feedMode)
+        buildDiscoveryFeed(feedMode)
             .then((items) => {
                 if (cancelled) return
                 setItemsList(items)
-                setPage(1)
-                setHasMore(items.length > 0)
 
                 const savedId = readSavedTrailerId(feedMode)
                 const matched = savedId !== null ? items.find((t) => t.id === savedId) : undefined
@@ -1109,7 +1114,7 @@ export function TrailersPage({
         return () => {
             cancelled = true
         }
-    }, [feedMode, buildInitialFeed])
+    }, [feedMode, buildDiscoveryFeed])
 
     useLayoutEffect(() => {
         if (loading || restoredForBatchRef.current || itemsList.length === 0) return
@@ -1126,30 +1131,25 @@ export function TrailersPage({
         restoredForBatchRef.current = true
     }, [loading, itemsList, feedMode])
 
-    const loadNextPage = useCallback(async () => {
-        if (loadingMore || !hasMore) return
+    const loadNextBatch = useCallback(async () => {
+        if (loadingMore) return
         setLoadingMore(true)
-        const nextPage = page + 1
         try {
-            const nextItems = await getTrending(nextPage)
-            if (nextItems.length === 0) {
-                setHasMore(false)
-            } else {
+            const currentKeys = new Set(itemsList.map((i) => `${i.media_type}-${i.id}`))
+            const moreItems = await buildDiscoveryFeed(feedMode, currentKeys)
+            if (moreItems.length > 0) {
                 setItemsList((prev) => {
                     const seen = new Set(prev.map((p) => `${p.media_type}-${p.id}`))
-                    const fresh = shuffleArray(
-                        nextItems.filter((n) => !seen.has(`${n.media_type}-${n.id}`))
-                    )
+                    const fresh = moreItems.filter((n) => !seen.has(`${n.media_type}-${n.id}`))
                     return [...prev, ...fresh]
                 })
-                setPage(nextPage)
             }
         } catch (err) {
-            console.error('Failed to load more trailers:', err)
+            console.error('Failed to load more discovery trailers:', err)
         } finally {
             setLoadingMore(false)
         }
-    }, [loadingMore, hasMore, page])
+    }, [loadingMore, itemsList, buildDiscoveryFeed, feedMode])
 
     const handleRefreshReels = useCallback(async () => {
         if (isRefreshing) return
@@ -1157,53 +1157,27 @@ export function TrailersPage({
         setErrorMsg(null)
 
         try {
-            if (feedMode === 'for-you' && user) {
-                const freshFeed = await buildInitialFeed('for-you')
-                setItemsList(freshFeed)
-                setPage(1)
-                setHasMore(freshFeed.length > 0)
+            const freshFeed = await buildDiscoveryFeed(feedMode)
+            setItemsList(freshFeed)
 
-                const firstId = freshFeed[0]?.id ?? null
-                setActiveId(firstId)
-                writeSavedTrailerId('for-you', firstId)
-                if (scrollRef.current) scrollRef.current.scrollTop = 0
-                return
-            }
-
-            const targetPage = page >= 5 ? 1 : page + 1
-            let items = await getTrending(targetPage)
-            if (items.length === 0) {
-                items = await getTrending(1)
-                setPage(1)
-            } else {
-                setPage(targetPage)
-            }
-
-            const shuffled = shuffleArray(items)
-            setItemsList(shuffled)
-            setHasMore(items.length > 0)
-
-            const firstId = shuffled[0]?.id ?? null
+            const firstId = freshFeed[0]?.id ?? null
             setActiveId(firstId)
             writeSavedTrailerId(feedMode, firstId)
-
-            if (scrollRef.current) {
-                scrollRef.current.scrollTop = 0
-            }
+            if (scrollRef.current) scrollRef.current.scrollTop = 0
         } catch (err) {
             setErrorMsg(err instanceof Error ? err.message : 'Could not refresh trailers')
         } finally {
             setIsRefreshing(false)
         }
-    }, [isRefreshing, feedMode, user, buildInitialFeed, page])
+    }, [isRefreshing, feedMode, buildDiscoveryFeed])
 
     useEffect(() => {
         if (itemsList.length === 0 || activeId === null) return
         const currentIndex = itemsList.findIndex((t) => t.id === activeId)
         if (currentIndex >= itemsList.length - 3) {
-            loadNextPage()
+            void loadNextBatch()
         }
-    }, [activeId, itemsList, loadNextPage])
+    }, [activeId, itemsList, loadNextBatch])
 
     const registerEl = useCallback((id: number, el: HTMLElement | null) => {
         if (el) {
@@ -1346,7 +1320,9 @@ export function TrailersPage({
 
             {loading ? (
                 <div className="flex-1 flex items-center justify-center text-xs text-zinc-400">
-                    {feedMode === 'for-you' ? 'Personalizing your reels...' : 'Loading trending trailers...'}
+                    {feedMode === 'for-you'
+                        ? 'Discovering new trailers for you...'
+                        : 'Discovering trending trailers...'}
                 </div>
             ) : errorMsg ? (
                 <div className="bg-[#18181F] border border-red-500/30 rounded-2xl p-4 text-xs text-red-300">

@@ -141,6 +141,13 @@ function CinerateWorkspace() {
                     if (active) void refreshData()
                 }
             )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'media_logs' },
+                () => {
+                    if (active) void refreshData()
+                }
+            )
             .subscribe()
 
         return () => {
@@ -310,6 +317,7 @@ function CinerateWorkspace() {
                                 outgoingRequestIds={outgoingRequestIds}
                                 onFollowUser={handleFollowUser}
                                 onAcceptRequest={handleAcceptRequest}
+                                onRefreshData={refreshData}
                             />
                         }
                     />

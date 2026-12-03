@@ -30,6 +30,16 @@ export interface RecommendedItem {
     reason?: string
 }
 
+export interface RecommendedPerson {
+    id: number
+    name: string
+    role: 'Director' | 'Actor'
+    profile_path: string | null
+    known_for_titles: string[]
+    reason: string
+    score: number
+}
+
 async function tmdbFetchJson<T>(endpoint: string): Promise<T> {
     if (!TOKEN) throw new Error('Missing VITE_TMDB_API_KEY in your .env file')
     const res = await fetch(`${TMDB_BASE}${endpoint}`, {
@@ -278,7 +288,9 @@ export async function getPersonalizedRecommendations(params: {
     if (topGenreIds.length > 0) {
         tasks.push(
             tmdbFetchJson<{ results?: Array<Record<string, unknown>> }>(
-                `/discover/movie?with_genres=${encodeURIComponent(topGenreIds.join('|'))}&sort_by=popularity.desc&vote_count.gte=150&page=1`
+                `/discover/movie?with_genres=${encodeURIComponent(
+                    topGenreIds.join('|')
+                )}&sort_by=popularity.desc&vote_count.gte=150&page=1`
             )
                 .then((data) => {
                     for (const raw of (data.results ?? []).slice(0, 10)) {
@@ -357,16 +369,6 @@ export async function getPersonalizedRecommendations(params: {
     return Array.from(candidateMap.values())
         .sort((a, b) => b.score - a.score)
         .slice(0, 16)
-}
-
-export interface RecommendedPerson {
-    id: number
-    name: string
-    role: 'Director' | 'Actor'
-    profile_path: string | null
-    known_for_titles: string[]
-    reason: string
-    score: number
 }
 
 export async function getRecommendedPeople(params: {
@@ -616,7 +618,8 @@ export async function getDiscoveryReelsFeed(params: {
 }): Promise<RecommendedItem[]> {
     const { userId, profile, myLogs, mode, excludeKeys: externalExcludes } = params
 
-    const viewedKeys = new Set<string>(externalExcludes ?? [])
+    const externalSet = new Set<string>(externalExcludes ?? [])
+    const viewedKeys = new Set<string>(externalSet)
     for (const l of myLogs) {
         viewedKeys.add(`${l.media_type}-${l.tmdb_id}`)
     }
@@ -634,9 +637,9 @@ export async function getDiscoveryReelsFeed(params: {
         }
     }
 
-    const randPage = (max = 5) => Math.floor(Math.random() * max) + 1
-    const p1 = randPage(5)
-    const p2 = ((p1 + 1) % 5) + 1
+    const randPage = (max = 10) => Math.floor(Math.random() * max) + 1
+    const p1 = randPage(10)
+    const p2 = ((p1 + 2) % 10) + 1
 
     const genreIds = (profile?.interests ?? [])
         .flatMap((interest) => INTEREST_TO_GENRE_IDS[interest] ?? [])
@@ -650,21 +653,21 @@ export async function getDiscoveryReelsFeed(params: {
     }[] =
         mode === 'trending'
             ? [
-                { url: `/trending/all/week?page=${randPage(4)}`, mediaType: 'mixed', baseScore: 4 },
+                { url: `/trending/all/week?page=${randPage(8)}`, mediaType: 'mixed', baseScore: 4 },
                 {
-                    url: `/movie/upcoming?region=CA&page=${randPage(3)}`,
+                    url: `/movie/upcoming?region=CA&page=${randPage(5)}`,
                     mediaType: 'movie',
                     baseScore: 3.8,
                     reason: 'Coming Soon',
                 },
                 {
-                    url: `/movie/now_playing?region=CA&page=${randPage(3)}`,
+                    url: `/movie/now_playing?region=CA&page=${randPage(5)}`,
                     mediaType: 'movie',
                     baseScore: 3.4,
                     reason: 'In Theatres',
                 },
                 {
-                    url: `/discover/tv?sort_by=popularity.desc&vote_count.gte=100&page=${randPage(4)}`,
+                    url: `/discover/tv?sort_by=popularity.desc&vote_count.gte=100&page=${randPage(8)}`,
                     mediaType: 'tv',
                     baseScore: 3.2,
                     reason: 'Trending Series',
@@ -684,7 +687,7 @@ export async function getDiscoveryReelsFeed(params: {
                         {
                             url: `/discover/tv?with_genres=${encodeURIComponent(
                                 genreIds.join('|')
-                            )}&sort_by=popularity.desc&vote_count.gte=120&page=${randPage(4)}`,
+                            )}&sort_by=popularity.desc&vote_count.gte=120&page=${randPage(8)}`,
                             mediaType: 'tv' as const,
                             baseScore: 4.7,
                             reason: 'Series for you',
@@ -692,7 +695,7 @@ export async function getDiscoveryReelsFeed(params: {
                     ]
                     : []),
                 {
-                    url: `/movie/upcoming?region=CA&page=${randPage(3)}`,
+                    url: `/movie/upcoming?region=CA&page=${randPage(5)}`,
                     mediaType: 'movie',
                     baseScore: 4.5,
                     reason: 'Upcoming Release',
@@ -704,7 +707,7 @@ export async function getDiscoveryReelsFeed(params: {
                     reason: 'Critically Acclaimed',
                 },
                 {
-                    url: `/trending/all/week?page=${randPage(5)}`,
+                    url: `/trending/all/week?page=${randPage(8)}`,
                     mediaType: 'mixed',
                     baseScore: 3.2,
                 },
@@ -758,10 +761,10 @@ export async function getDiscoveryReelsFeed(params: {
     )
 
     const merged = Array.from(freshMap.values())
-    if (merged.length < 12) {
+    if (merged.length < 8) {
         for (const [k, item] of fallbackMap.entries()) {
-            if (!freshMap.has(k)) merged.push(item)
-            if (merged.length >= 20) break
+            if (!freshMap.has(k) && !externalSet.has(k)) merged.push(item)
+            if (merged.length >= 16) break
         }
     }
 

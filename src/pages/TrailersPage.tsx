@@ -1157,10 +1157,16 @@ export function TrailersPage({
         setErrorMsg(null)
 
         try {
-            const freshFeed = await buildDiscoveryFeed(feedMode)
-            setItemsList(freshFeed)
+            const currentKeys = new Set(itemsList.map((i) => `${i.media_type}-${i.id}`))
+            let freshFeed = await buildDiscoveryFeed(feedMode, currentKeys)
+            if (freshFeed.length === 0) {
+                freshFeed = await buildDiscoveryFeed(feedMode)
+            }
 
-            const firstId = freshFeed[0]?.id ?? null
+            const rotated = [...freshFeed].sort(() => Math.random() - 0.5)
+            setItemsList(rotated)
+
+            const firstId = rotated[0]?.id ?? null
             setActiveId(firstId)
             writeSavedTrailerId(feedMode, firstId)
             if (scrollRef.current) scrollRef.current.scrollTop = 0
@@ -1169,7 +1175,7 @@ export function TrailersPage({
         } finally {
             setIsRefreshing(false)
         }
-    }, [isRefreshing, feedMode, buildDiscoveryFeed])
+    }, [isRefreshing, itemsList, feedMode, buildDiscoveryFeed])
 
     useEffect(() => {
         if (itemsList.length === 0 || activeId === null) return

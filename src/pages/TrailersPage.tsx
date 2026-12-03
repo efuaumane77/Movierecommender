@@ -30,10 +30,14 @@ import type { SelectedMedia } from '../components/media/MediaModal'
 type TrailerFeedMode = 'for-you' | 'trending'
 
 interface TrailerFeedItem extends TMDBSearchResult {
+    trailerKey: string
     reason?: string
 }
 
 const STORAGE_KEY_PREFIX = 'cinerate_last_trailer_id_'
+
+// Keep active reel batches across tab switches within the session
+const cachedFeedByMode: Partial<Record<TrailerFeedMode, TrailerFeedItem[]>> = {}
 
 function readSavedTrailerId(mode: TrailerFeedMode): number | null {
     try {
@@ -183,8 +187,7 @@ function ReelCard({
     const playerHostRef = useRef<HTMLDivElement | null>(null)
     const playerRef = useRef<YTPlayerInstance | null>(null)
 
-    const [trailerKey, setTrailerKey] = useState<string | null>(null)
-    const [trailerLoaded, setTrailerLoaded] = useState(false)
+    const trailerKey = item.trailerKey
     const [isPlaying, setIsPlaying] = useState(false)
     const [currentTime, setCurrentTime] = useState(0)
     const [duration, setDuration] = useState(0)
@@ -206,6 +209,11 @@ function ReelCard({
     const [shareOpen, setShareOpen] = useState(false)
     const [sharedFeedback, setSharedFeedback] = useState<string | null>(null)
     const [savingBookmark, setSavingBookmark] = useState(false)
+    const [optimisticSaved, setOptimisticSaved] = useState(isSaved)
+
+    useEffect(() => {
+        setOptimisticSaved(isSaved)
+    }, [isSaved])
 
     const title = item.title || item.name || 'Untitled'
     const year = (item.release_date || item.first_air_date || '').slice(0, 4)
@@ -221,24 +229,6 @@ function ReelCard({
             setShareOpen(false)
         }
     }, [isActive])
-
-    useEffect(() => {
-        let cancelled = false
-        getTrailerKey(item.media_type, item.id)
-            .then((key) => {
-                if (cancelled) return
-                setTrailerKey(key)
-                setTrailerLoaded(true)
-            })
-            .catch(() => {
-                if (cancelled) return
-                setTrailerKey(null)
-                setTrailerLoaded(true)
-            })
-        return () => {
-            cancelled = true
-        }
-    }, [item.id, item.media_type])
 
     useEffect(() => {
         const host = playerHostRef.current
@@ -594,11 +584,6 @@ function ReelCard({
                                         alt={title}
                                         className="w-36 h-52 rounded-2xl object-cover shadow-2xl border border-white/15"
                                     />
-                                )}
-                                {trailerLoaded && !trailerKey && (
-                                    <span className="px-3 py-1 rounded-full bg-black/70 border border-white/10 text-xs text-zinc-200">
-                                        No trailer available on TMDB
-                                    </span>
                                 )}
                             </div>
                         </div>
@@ -989,6 +974,7 @@ function ReelCard({
                     disabled={savingBookmark}
                     onClick={async () => {
                         setSavingBookmark(true)
+                        setOptimisticSaved((prev) => !prev)
                         await onToggleSave(item)
                         setSavingBookmark(false)
                     }}
@@ -997,12 +983,12 @@ function ReelCard({
                     <div className="p-2.5 rounded-full bg-[#18181F] border border-white/10 group-hover:bg-[#22222C] transition">
                         <Bookmark
                             className={`w-6 h-6 transition ${
-                                isSaved ? 'fill-[#FF9F43] text-[#FF9F43]' : 'text-white'
+                                optimisticSaved ? 'fill-[#FF9F43] text-[#FF9F43]' : 'text-white'
                             }`}
                         />
                     </div>
                     <span className="text-[11px] font-semibold text-zinc-300">
-                        {isSaved ? 'Saved' : 'Save'}
+                        {optimisticSaved ? 'Saved' : 'Save'}
                     </span>
                 </button>
 
@@ -1040,12 +1026,22 @@ export function TrailersPage({
                                  onLogsUpdated,
                              }: TrailersPageProps) {
     const { user, profile } = useAuth()
+    const initialCached = cachedFeedByMode['for-you']
     const [feedMode, setFeedMode] = useState<TrailerFeedMode>('for-you')
-    const [itemsList, setItemsList] = useState<TrailerFeedItem[]>([])
-    const [activeId, setActiveId] = useState<number | null>(null)
+    const [itemsList, setItemsList] = useState<TrailerFeedItem[]>(initialCached ?? [])
+    const [activeId, setActiveId] = useState<number | null>(() => {
+        if (initialCached && initialCached.length > 0) {
+            const savedId = readSavedTrailerId('for-you')
+            return (
+                (savedId !== null ? initialCached.find((t) => t.id === savedId)?.id : undefined) ??
+                initialCached[0].id
+            )
+        }
+        return null
+    })
     const [volume, setVolume] = useState(70)
     const [isMuted, setIsMuted] = useState(true)
-    const [loading, setLoading] = useState(true)
+    const [loading, setLoading] = useState(!initialCached || initialCached.length === 0)
     const [loadingMore, setLoadingMore] = useState(false)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -1053,40 +1049,74 @@ export function TrailersPage({
     const restoredForBatchRef = useRef(false)
     const cardEls = useRef<Record<number, HTMLElement>>({})
 
+    const myLogsRef = useRef<MediaLog[]>(myLogs)
+    myLogsRef.current = myLogs
+    const userIdRef = useRef<string | undefined>(user?.id)
+    userIdRef.current = user?.id
+    const profileRef = useRef<Profile | null>(profile)
+    profileRef.current = profile
+
     const buildDiscoveryFeed = useCallback(
         async (mode: TrailerFeedMode, extraExcludes?: Set<string>): Promise<TrailerFeedItem[]> => {
             const recs = await getDiscoveryReelsFeed({
-                userId: user?.id,
-                profile,
-                myLogs,
+                userId: userIdRef.current,
+                profile: profileRef.current,
+                myLogs: myLogsRef.current,
                 mode,
                 excludeKeys: extraExcludes,
             })
 
             const seen = new Set<string>(extraExcludes ?? [])
-            const result: TrailerFeedItem[] = []
-            for (const rec of recs) {
+            const candidates = recs.filter((rec) => {
                 const key = `${rec.media_type}-${rec.id}`
-                if (seen.has(key)) continue
+                if (seen.has(key)) return false
                 seen.add(key)
-                result.push({
-                    id: rec.id,
-                    media_type: rec.media_type,
-                    title: rec.title,
-                    poster_path: rec.poster_path,
-                    backdrop_path: null,
-                    vote_average: 0,
-                    overview: rec.overview,
-                    release_date: rec.release_date,
-                    reason: rec.reason,
+                return true
+            })
+
+            const resolved = await Promise.all(
+                candidates.map(async (rec): Promise<TrailerFeedItem | null> => {
+                    try {
+                        const key = await getTrailerKey(rec.media_type, rec.id)
+                        if (!key) return null
+                        return {
+                            id: rec.id,
+                            media_type: rec.media_type,
+                            title: rec.title,
+                            poster_path: rec.poster_path,
+                            backdrop_path: null,
+                            vote_average: 0,
+                            overview: rec.overview,
+                            release_date: rec.release_date,
+                            trailerKey: key,
+                            reason: rec.reason,
+                        }
+                    } catch {
+                        return null
+                    }
                 })
-            }
-            return result
+            )
+
+            return resolved.filter((item): item is TrailerFeedItem => item !== null)
         },
-        [user?.id, profile, myLogs]
+        []
     )
 
     useEffect(() => {
+        const cached = cachedFeedByMode[feedMode]
+        if (cached && cached.length > 0) {
+            setItemsList(cached)
+            setLoading(false)
+            setErrorMsg(null)
+            restoredForBatchRef.current = false
+            const savedId = readSavedTrailerId(feedMode)
+            const matched = savedId !== null ? cached.find((t) => t.id === savedId) : undefined
+            const targetId = matched?.id ?? cached[0].id
+            setActiveId(targetId)
+            writeSavedTrailerId(feedMode, targetId)
+            return
+        }
+
         let cancelled = false
         setLoading(true)
         setErrorMsg(null)
@@ -1095,6 +1125,7 @@ export function TrailersPage({
         buildDiscoveryFeed(feedMode)
             .then((items) => {
                 if (cancelled) return
+                cachedFeedByMode[feedMode] = items
                 setItemsList(items)
 
                 const savedId = readSavedTrailerId(feedMode)
@@ -1141,7 +1172,9 @@ export function TrailersPage({
                 setItemsList((prev) => {
                     const seen = new Set(prev.map((p) => `${p.media_type}-${p.id}`))
                     const fresh = moreItems.filter((n) => !seen.has(`${n.media_type}-${n.id}`))
-                    return [...prev, ...fresh]
+                    const merged = [...prev, ...fresh]
+                    cachedFeedByMode[feedMode] = merged
+                    return merged
                 })
             }
         } catch (err) {
@@ -1164,6 +1197,7 @@ export function TrailersPage({
             }
 
             const rotated = [...freshFeed].sort(() => Math.random() - 0.5)
+            cachedFeedByMode[feedMode] = rotated
             setItemsList(rotated)
 
             const firstId = rotated[0]?.id ?? null
@@ -1256,7 +1290,7 @@ export function TrailersPage({
 
     async function handleToggleSave(item: TMDBSearchResult) {
         if (!user) return
-        const existing = myLogs.find(
+        const existing = myLogsRef.current.find(
             (l) => l.tmdb_id === item.id && l.media_type === item.media_type
         )
 
